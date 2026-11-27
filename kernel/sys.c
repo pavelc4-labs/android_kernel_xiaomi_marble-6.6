@@ -78,6 +78,7 @@
 #include "uid16.h"
 
 #include <trace/hooks/sys.h>
+#include <linux/uname_spoof.h>
 
 #ifndef SET_UNALIGN_CTL
 # define SET_UNALIGN_CTL(a, b)	(-EINVAL)
@@ -1305,6 +1306,41 @@ static int override_release(char __user *release, size_t len)
 	return ret;
 }
 
+#ifdef CONFIG_UNAME_SPOOF
+static int uname_spoof_apply(char __user *release, char __user *version)
+{
+	const char *rel;
+	const char *ver;
+
+	if (!uname_spoof_should_spoof())
+		return 0;
+
+	rel = uname_spoof_get_release();
+	ver = uname_spoof_get_version();
+
+	if (rel) {
+		char spoof_rel[__NEW_UTS_LEN + 1] = {};
+
+		strscpy(spoof_rel, rel, sizeof(spoof_rel));
+		if (copy_to_user(release, spoof_rel, sizeof(spoof_rel)))
+			return -EFAULT;
+	}
+	if (ver) {
+		char spoof_ver[__NEW_UTS_LEN + 1] = {};
+
+		strscpy(spoof_ver, ver, sizeof(spoof_ver));
+		if (copy_to_user(version, spoof_ver, sizeof(spoof_ver)))
+			return -EFAULT;
+	}
+	return 0;
+}
+#else
+static inline int uname_spoof_apply(char __user *release, char __user *version)
+{
+	return 0;
+}
+#endif
+
 SYSCALL_DEFINE1(newuname, struct new_utsname __user *, name)
 {
 	struct new_utsname tmp;
@@ -1319,7 +1355,12 @@ SYSCALL_DEFINE1(newuname, struct new_utsname __user *, name)
 		return -EFAULT;
 	if (override_architecture(name))
 		return -EFAULT;
-	return 0;
+	/*
+	 * Targeted processes get the stock release/version strings
+	 * instead of the real ones, to avoid tripping attestation
+	 * checks that inspect uname() output.
+	 */
+	return uname_spoof_apply(name->release, name->version);
 }
 
 #ifdef __ARCH_WANT_SYS_OLD_UNAME
@@ -1343,7 +1384,7 @@ SYSCALL_DEFINE1(uname, struct old_utsname __user *, name)
 		return -EFAULT;
 	if (override_architecture(name))
 		return -EFAULT;
-	return 0;
+	return uname_spoof_apply(name->release, name->version);
 }
 
 SYSCALL_DEFINE1(olduname, struct oldold_utsname __user *, name)
