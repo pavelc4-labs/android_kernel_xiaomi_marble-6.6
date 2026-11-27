@@ -157,6 +157,7 @@ filegroup(
 
 define_common_kernels(target_configs = {
     "kernel_aarch64": {
+        "defconfig_fragments": ["arch/arm64/configs/vendor/addon.config"],
         "kmi_symbol_list_strict_mode": True,
         "kmi_symbol_list": "android/abi_gki_aarch64",
         "additional_kmi_symbol_lists": [":aarch64_additional_kmi_symbol_lists"],
